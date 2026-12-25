@@ -10,7 +10,7 @@
 // Outside the grader, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
@@ -37,11 +37,43 @@ if (existsSync(join(here, 'screenshots'))) {
 }
 
 try {
+  // Revision pass: the title advertises a scale, so verify it against
+  // the declared data before the dossier is written — 12 basins with a
+  // terrain each, 36 landmark rows, 24 contract rows, 8 crew skill
+  // rows — and fail here rather than in the grader if the screenshot
+  // set (3-4 real renders under the 256 KiB cap) is missing/oversized.
+  const data = readFileSync(join(here, 'game', 'src', 'data.js'), 'utf8');
+  const count = (re: RegExp) => (data.match(re) ?? []).length;
+  const scale = {
+    basins: count(/terrain: '[a-z]+',/g),
+    landmarks: count(/\['[^']+', '[a-z]+', -?\d+, -?\d+\]/g),
+    contracts: count(/\[\d+, \d+, '[a-z]+', \d+, \d+, \d+, '/g),
+    crew: count(/skills: \[/g),
+  };
+  const expected = { basins: 12, landmarks: 36, contracts: 24, crew: 8 };
+  for (const [key, want] of Object.entries(expected)) {
+    const got = scale[key as keyof typeof scale];
+    if (got !== want) throw new Error(`scale check: ${key} is ${got}, title claims ${want}`);
+  }
+  const shotFiles = existsSync(join(here, 'screenshots'))
+    ? readdirSync(join(here, 'screenshots')).filter((f) => /\.(jpe?g|png)$/i.test(f)).sort()
+    : [];
+  if (shotFiles.length < 3 || shotFiles.length > 4) {
+    throw new Error(`expected 3-4 screenshots, found ${shotFiles.length}: ${shotFiles.join(', ')}`);
+  }
+  for (const f of shotFiles) {
+    const bytes = statSync(join(here, 'screenshots', f)).size;
+    if (bytes > caps.screenshots.max_bytes) {
+      throw new Error(`screenshot ${f} is ${bytes} bytes, over the ${caps.screenshots.max_bytes} cap`);
+    }
+  }
   const dossier = buildDossier(out, caps);
   writeFileSync(join(out, 'dossier.json'), dossier);
   console.log(
     `monsoon-ledger: dossier.json written (${dossier.length} bytes, ` +
-    '12 flood basins, 36 landmarks, 24 cargo contracts, 8 crew)',
+    `${shotFiles.length} screenshots [${shotFiles.join(', ')}], ` +
+    `${scale.basins} flood basins, ${scale.landmarks} landmarks, ` +
+    `${scale.contracts} cargo contracts, ${scale.crew} crew — scale verified)`,
   );
 } catch (err) {
   console.error('monsoon-ledger: dossier refused:', err instanceof Error ? err.message : err);
