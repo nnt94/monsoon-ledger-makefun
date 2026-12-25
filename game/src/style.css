@@ -1,0 +1,15 @@
+html, body {
+  margin: 0; padding: 0; height: 100%;
+  background: #0b1c26;
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
+}
+#game {
+  width: min(100vw, calc(100vh * 16 / 9));
+  height: auto;
+  display: block;
+  background: #10303f;
+  box-shadow: 0 0 60px rgba(0,0,0,.6);
+  cursor: crosshair;
+}
+#status { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
